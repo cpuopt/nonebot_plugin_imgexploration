@@ -90,6 +90,13 @@ async def get_pic(
                 )
                 await search.doSearch()
             result_dict = search.getResultDict()
+            if not result_dict["info"]:
+                text = (
+                    "搜索源请求失败，暂未取得结果，请稍后重试。"
+                    if result_dict["failed_sources"]
+                    else "未找到匹配结果。"
+                )
+                await imgexploration.finish(message=Message(text), reply_message=True)
             state["result_dict"] = result_dict
             await imgexploration.send(
                 message=Message(
