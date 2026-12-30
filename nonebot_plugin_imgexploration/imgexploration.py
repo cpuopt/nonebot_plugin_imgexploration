@@ -1,7 +1,6 @@
 import asyncio
 import base64
 import re
-import traceback
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from PicImageSearch import Ascii2D, Network, SauceNAO
 from lxml import etree
@@ -202,43 +201,36 @@ class Imgexploration:
         except Exception as e:
             raise e
 
-    async def __saucenao_build_result(self, result_num=10, minsim=60, max_num=5) -> dict:
+    async def __saucenao_build_result(self, result_num=10, minsim=60, max_num=5) -> list[dict]:
         resList = []
         logger.info("saucenao searching...")
-        try:
-            async with Network(proxies=self.__proxy, timeout=20) as client:
-                saucenao = SauceNAO(client=client, api_key=self.__saucenao_apikey, numres=result_num)
-                saucenao_result = await saucenao.search(url=self.__imgopsUrl)
+        async with Network(proxies=self.__proxy, timeout=20) as client:
+            saucenao = SauceNAO(client=client, api_key=self.__saucenao_apikey, numres=result_num)
+            saucenao_result = await saucenao.search(url=self.__imgopsUrl)
 
-                thumbnail_urls = []
-                for single in saucenao_result.raw:
-                    if single.similarity < minsim or single.url == "" or single.thumbnail == "":
-                        continue
-                    thumbnail_urls.append(single.thumbnail)
-                thumbnail_bytes = await self.ImageBatchDownload(thumbnail_urls, self.client)
-                i = 0
-                for single in saucenao_result.raw:
-                    if single.similarity < minsim or single.url == "" or single.thumbnail == "":
-                        continue
-                    sin_di = {
-                        "title": single.title,  # 标题
-                        "thumbnail": single.thumbnail,  # 缩略图url
-                        "url": urllib.parse.unquote(single.url),
-                        "similarity": single.similarity,
-                        "source": "saucenao",
-                        "thumbnail_bytes": thumbnail_bytes[i],
-                    }
-                    i += 1
-                    resList.append(sin_di)
-                return resList
-        except IndexError as e:
-            logger.error(e)
-            return []
-        finally:
-            logger.success(f"saucenao result:{len(resList)}")
+            thumbnail_urls = []
+            for single in saucenao_result.raw:
+                if single.similarity < minsim or single.url == "" or single.thumbnail == "":
+                    continue
+                thumbnail_urls.append(single.thumbnail)
+            thumbnail_bytes = await self.ImageBatchDownload(thumbnail_urls, self.client)
+            i = 0
+            for single in saucenao_result.raw:
+                if single.similarity < minsim or single.url == "" or single.thumbnail == "":
+                    continue
+                sin_di = {
+                    "title": single.title,  # 标题
+                    "thumbnail": single.thumbnail,  # 缩略图url
+                    "url": urllib.parse.unquote(single.url),
+                    "similarity": single.similarity,
+                    "source": "saucenao",
+                    "thumbnail_bytes": thumbnail_bytes[i],
+                }
+                i += 1
+                resList.append(sin_di)
             return resList
 
-    async def __google_build_result(self, result_num=5) -> dict:
+    async def __google_build_result(self, result_num=5) -> list[dict]:
         google_header = {
             "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
             "accept-encoding": "gzip, deflate, br, zstd:gzip, deflate, br, zstd",
@@ -247,6 +239,7 @@ class Imgexploration:
             "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36:Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         }
         resList = []
+        google_lens_text = None
         logger.info("google searching...")
         try:
             params = {
@@ -286,20 +279,15 @@ class Imgexploration:
                             "source": "Google",
                         }
                         resList.append(sin_di)
-            else:
-                pass
-
             return resList
-
-        except Exception as e:
-            logger.error(traceback.format_exc())
-            with open("Googlelens_error_page.html", "w+", encoding="utf-8") as file:
-                file.write(google_lens_text)
-            raise e
-
-        finally:
-            logger.success(f"google result:{len(resList)}")
-            return resList
+        except Exception:
+            if google_lens_text is not None:
+                try:
+                    with open("Googlelens_error_page.html", "w", encoding="utf-8") as file:
+                        file.write(google_lens_text)
+                except OSError as error:
+                    logger.warning(f"Could not save the Google Lens error page: {type(error).__name__}")
+            raise
 
     def __ascii2d_get_external_url(self, rawhtml):
         rawhtml = str(rawhtml)
@@ -309,7 +297,7 @@ class Imgexploration:
         else:
             return False
 
-    async def __ascii2d_build_result(self, sh_num: int = 2, tz_num: int = 3) -> dict:
+    async def __ascii2d_build_result(self, sh_num: int = 2, tz_num: int = 3) -> list[dict]:
         """
         Parameters
         ----------
@@ -319,106 +307,105 @@ class Imgexploration:
         """
         logger.info("ascii2d searching...")
         result_li = []
-        try:
-            async with Network(proxies=self.__proxy, timeout=20) as client:
-                ascii2d_sh = Ascii2D(client=client, bovw=False)
+        async with Network(proxies=self.__proxy, timeout=20) as client:
+            ascii2d_sh = Ascii2D(client=client, bovw=False)
 
-                # ascii2d_sh_result = await ascii2d_sh.search(url=self.__pic_url)
+            # ascii2d_sh_result = await ascii2d_sh.search(url=self.__pic_url)
 
-                ascii2d_tz = Ascii2D(client=client, bovw=True)
-                # ascii2d_tz_result = await ascii2d_tz.search(url=self.__pic_url)
+            ascii2d_tz = Ascii2D(client=client, bovw=True)
+            # ascii2d_tz_result = await ascii2d_tz.search(url=self.__pic_url)
 
-                ascii2d_sh_result = await asyncio.create_task(ascii2d_sh.search(url=self.__imgopsUrl))
-                ascii2d_tz_result = await asyncio.create_task(ascii2d_tz.search(url=self.__imgopsUrl))
+            ascii2d_sh_result = await asyncio.create_task(ascii2d_sh.search(url=self.__imgopsUrl))
+            ascii2d_tz_result = await asyncio.create_task(ascii2d_tz.search(url=self.__imgopsUrl))
 
-                thumbnail_urls = []
-                for single in ascii2d_tz_result.raw[0:tz_num] + ascii2d_sh_result.raw[0:sh_num]:
-                    external_url_li = self.__ascii2d_get_external_url(single.origin)
-                    if not external_url_li and not single.url:
-                        continue
-                    elif single.url:
-                        url = single.url
-                    else:
-                        url = external_url_li
-                    sin_di = {
-                        "title": single.title,
-                        "thumbnail": single.thumbnail,
-                        "url": urllib.parse.unquote(url),
-                        "source": "ascii2d",
-                    }
-                    thumbnail_urls.append(single.thumbnail)
-                    result_li.append(sin_di)
-                thumbnail_bytes = await self.ImageBatchDownload(thumbnail_urls, self.client)
-                i = 0
-                for single in result_li:
-                    single["thumbnail_bytes"] = thumbnail_bytes[i]
-                    i += 1
-        except Exception as e:
-            logger.error(e)
-            return []
-        finally:
-            logger.success(f"ascii2d result:{len(result_li)}")
-            return result_li
+            thumbnail_urls = []
+            for single in ascii2d_tz_result.raw[0:tz_num] + ascii2d_sh_result.raw[0:sh_num]:
+                external_url_li = self.__ascii2d_get_external_url(single.origin)
+                if not external_url_li and not single.url:
+                    continue
+                elif single.url:
+                    url = single.url
+                else:
+                    url = external_url_li
+                sin_di = {
+                    "title": single.title,
+                    "thumbnail": single.thumbnail,
+                    "url": urllib.parse.unquote(url),
+                    "source": "ascii2d",
+                }
+                thumbnail_urls.append(single.thumbnail)
+                result_li.append(sin_di)
+            thumbnail_bytes = await self.ImageBatchDownload(thumbnail_urls, self.client)
+            i = 0
+            for single in result_li:
+                single["thumbnail_bytes"] = thumbnail_bytes[i]
+                i += 1
+        return result_li
 
-    async def __yandex_build_result(self, result_num=5) -> dict:
+    async def __yandex_build_result(self, result_num=5) -> list[dict]:
         """
         Parameter:
         ---------
             * result_num : 需要的结果数量
         """
         logger.info("yandex searching...")
-        try:
-            yandexurl = f"https://yandex.com/images/search"
-            data = {
-                "rpt": "imageview",
-                "url": self.__imgopsUrl,
+        yandexurl = f"https://yandex.com/images/search"
+        data = {
+            "rpt": "imageview",
+            "url": self.__imgopsUrl,
+        }
+        result_li = []
+
+        yandexPage = await self.client.get(url=yandexurl, params=data, headers=self.__generalHeader, timeout=20)
+        yandexHtml = etree.HTML(yandexPage.text)
+        InfoJSON = yandexHtml.xpath('//*[@class="cbir-section cbir-section_name_sites"]/div/@data-state')[0]
+        result_dict = json.loads(InfoJSON)
+        thumbnail_urls = []
+        for single in result_dict["sites"][:result_num]:
+            thumbnail_urls.append("https:" + single["thumb"]["url"])
+        thumbnail_bytes = await self.ImageBatchDownload(thumbnail_urls, self.client)
+        i = 0
+        for single in result_dict["sites"][:result_num]:
+            sin_di = {
+                "source": "Yandex",
+                "title": single["title"],  # 标题
+                "thumbnail": "https:" + single["thumb"]["url"],  # 预览图url
+                "url": urllib.parse.unquote(single["url"]),  # 来源网址
+                "description": single["description"],  # 描述
+                "domain": single["domain"],  # 来源网站域名
+                "thumbnail_bytes": thumbnail_bytes[i],
             }
-            result_li = []
+            i += 1
+            result_li.append(sin_di)
+        return result_li
 
-            yandexPage = await self.client.get(url=yandexurl, params=data, headers=self.__generalHeader, timeout=20)
-            yandexHtml = etree.HTML(yandexPage.text)
-            InfoJSON = yandexHtml.xpath('//*[@class="cbir-section cbir-section_name_sites"]/div/@data-state')[0]
-            result_dict = json.loads(InfoJSON)
-            thumbnail_urls = []
-            for single in result_dict["sites"][:result_num]:
-                thumbnail_urls.append("https:" + single["thumb"]["url"])
-            thumbnail_bytes = await self.ImageBatchDownload(thumbnail_urls, self.client)
-            i = 0
-            for single in result_dict["sites"][:result_num]:
-                sin_di = {
-                    "source": "Yandex",
-                    "title": single["title"],  # 标题
-                    "thumbnail": "https:" + single["thumb"]["url"],  # 预览图url
-                    "url": urllib.parse.unquote(single["url"]),  # 来源网址
-                    "description": single["description"],  # 描述
-                    "domain": single["domain"],  # 来源网站域名
-                    "thumbnail_bytes": thumbnail_bytes[i],
-                }
-                i += 1
-                result_li.append(sin_di)
-            logger.success(f"yandex result:{len(result_li)}")
-            return result_li
-        except Exception as e:
-            raise e
-            logger.error(e)
-        finally:
-            return result_li
-
-    async def doSearch(self) -> dict:
+    async def doSearch(self) -> None:
         await self.__getImgbytes()
         await self.__uploadToImgops()
-        task_saucenao = asyncio.create_task(self.__saucenao_build_result())
-        task_ascii2d = asyncio.create_task(self.__ascii2d_build_result())
-        task_google = asyncio.create_task(self.__google_build_result())
-        task_yandex = asyncio.create_task(self.__yandex_build_result())
-
-        # self.__result_info = (await task_saucenao) + (await task_ascii2d) + (await task_google) + (await task_yandex)
-        self.__result_info = (await task_saucenao) + (await task_ascii2d) + (await task_google) + (await task_yandex)
-        result_pic = await self.__draw()
+        searches = {
+            "saucenao": self.__saucenao_build_result(),
+            "ascii2d": self.__ascii2d_build_result(),
+            "google": self.__google_build_result(),
+            "yandex": self.__yandex_build_result(),
+        }
+        results = await asyncio.gather(*searches.values(), return_exceptions=True)
+        self.__result_info = []
+        failed_sources = []
+        for name, result in zip(searches, results):
+            if isinstance(result, Exception):
+                failed_sources.append(name)
+                logger.warning(f"{name} search failed: {type(result).__name__}")
+            elif isinstance(result, BaseException):
+                raise result
+            else:
+                logger.success(f"{name} result:{len(result)}")
+                self.__result_info.extend(result)
+        result_pic = await self.__draw() if self.__result_info else None
 
         self.__picNinfo = {
             "pic": result_pic,
             "info": self.__result_info,
+            "failed_sources": failed_sources,
         }
 
     def getResultDict(self):
@@ -426,8 +413,9 @@ class Imgexploration:
         Returns
         ----------
         {
-            "pic": bytes,
+            "pic": bytes | None,
             "info": list,
+            "failed_sources": list[str],
         }
         """
         return self.__picNinfo
@@ -532,7 +520,11 @@ if __name__ == "__main__":
                 google_cookies=google_cookies,
             )
             await aa.doSearch()
-        img = Image.open(BytesIO(aa.getResultDict()["pic"]))
+        result = aa.getResultDict()
+        if result["pic"] is None:
+            print("未找到匹配结果。")
+            return
+        img = Image.open(BytesIO(result["pic"]))
         img.show()
         img.save("00.jpg", format="JPEG", quality=100)
 
